@@ -73,14 +73,26 @@ systemctl restart docker
 
 log "Installing cri-dockerd (Docker's CRI adapter)..."
 apt-get install -y jq
-RELEASE_JSON="$(curl -fsSL https://api.github.com/repos/Mirantis/cri-dockerd/releases/latest)"
-TAG="$(printf '%s' "$RELEASE_JSON" | jq -r '.tag_name')"
-[[ -n "$TAG" && "$TAG" != "null" ]] || fail "Could not determine latest cri-dockerd release."
 case "$ARCH" in
   amd64) CRI_ARCH="amd64" ;;
   arm64) CRI_ARCH="arm64" ;;
   *) fail "Unsupported architecture for this script: $ARCH" ;;
 esac
+
+log "Installing standard CNI plugins (required by Flannel, including portmap)..."
+CNI_RELEASE_JSON="$(curl -fsSL https://api.github.com/repos/containernetworking/plugins/releases/latest)"
+CNI_TAG="$(printf '%s' "$CNI_RELEASE_JSON" | jq -r '.tag_name')"
+[[ -n "$CNI_TAG" && "$CNI_TAG" != "null" ]] || fail "Could not determine latest CNI plugins release."
+CNI_TARBALL_URL="$(printf '%s' "$CNI_RELEASE_JSON" | jq -r --arg suffix "cni-plugins-linux-${CRI_ARCH}-${CNI_TAG}.tgz" '[.assets[].browser_download_url | select(endswith($suffix))][0] // empty')"
+[[ -n "$CNI_TARBALL_URL" ]] || fail "Could not find CNI plugins archive for ${CRI_ARCH} (${CNI_TAG})."
+install -d -m 0755 /opt/cni/bin
+curl -fsSL "$CNI_TARBALL_URL" -o /tmp/cni-plugins.tgz
+tar -xzf /tmp/cni-plugins.tgz -C /opt/cni/bin
+rm -f /tmp/cni-plugins.tgz
+
+RELEASE_JSON="$(curl -fsSL https://api.github.com/repos/Mirantis/cri-dockerd/releases/latest)"
+TAG="$(printf '%s' "$RELEASE_JSON" | jq -r '.tag_name')"
+[[ -n "$TAG" && "$TAG" != "null" ]] || fail "Could not determine latest cri-dockerd release."
 TARBALL_URL="$(printf '%s' "$RELEASE_JSON" | jq -r --arg suffix ".${CRI_ARCH}.tgz" '[.assets[].browser_download_url | select(endswith($suffix))][0] // empty')"
 [[ -n "$TARBALL_URL" ]] || fail "No cri-dockerd tarball found for architecture ${CRI_ARCH} in release ${TAG}."
 TMP_DIR="$(mktemp -d)"
