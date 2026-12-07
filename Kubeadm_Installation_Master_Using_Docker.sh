@@ -5,8 +5,8 @@ set -Eeuo pipefail
 # Usage: sudo bash Kubeadm_Installation_Master_Using_Docker.sh
 
 CRI_SOCKET="unix:///run/cri-dockerd.sock"
-POD_CIDR="${POD_CIDR:-192.168.0.0/16}"
-CALICO_VERSION="${CALICO_VERSION:-v3.33.1}"
+POD_CIDR="${POD_CIDR:-10.244.0.0/16}"
+FLANNEL_MANIFEST_URL="${FLANNEL_MANIFEST_URL:-https://github.com/flannel-io/flannel/releases/latest/download/kube-flannel.yml}"
 
 [[ "${EUID}" -eq 0 ]] || { echo "Run with sudo: sudo bash $0" >&2; exit 1; }
 command -v kubeadm >/dev/null || { echo "kubeadm is not installed. Run the common script first." >&2; exit 1; }
@@ -35,8 +35,14 @@ if [[ -n "${SUDO_USER:-}" && "$SUDO_USER" != root ]]; then
   install -o "$SUDO_USER" -g "$(id -gn "$SUDO_USER")" -m 0600 /etc/kubernetes/admin.conf "$USER_HOME/.kube/config"
 fi
 
-echo "Installing Calico CNI (${CALICO_VERSION})..."
-kubectl apply -f "https://raw.githubusercontent.com/projectcalico/calico/${CALICO_VERSION}/manifests/calico.yaml"
+echo "Installing Flannel CNI..."
+echo "Flannel requires the pod network CIDR ${POD_CIDR}."
+if [[ "${POD_CIDR}" != "10.244.0.0/16" ]]; then
+  echo "WARNING: The official Flannel manifest defaults to 10.244.0.0/16."
+  echo "For a custom POD_CIDR, download the manifest and update net-conf.json Network to match."
+  exit 1
+fi
+kubectl apply -f "${FLANNEL_MANIFEST_URL}"
 
 echo "Waiting briefly for control-plane components..."
 sleep 10
@@ -46,4 +52,4 @@ echo ""
 echo "Worker join command (run on each worker; include the CRI socket option):"
 kubeadm token create --print-join-command | sed "s#$# --cri-socket=${CRI_SOCKET}#"
 echo ""
-echo "Control-plane initialization command completed. Calico pods may take a few minutes to become Ready."
+echo "Control-plane initialization command completed. Flannel pods may take a few minutes to become Ready."
